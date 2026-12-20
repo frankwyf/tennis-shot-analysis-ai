@@ -1,6 +1,8 @@
 # Release procedure
 
-Releases are GitHub Releases with a wheel, source distribution, and `SHA256SUMS`.
+Releases are GitHub Releases with a wheel, source distribution, scoped core
+CycloneDX SBOM, and `SHA256SUMS`. See [release provenance](RELEASE_PROVENANCE.md)
+for signing, candidate checks and maintainer settings.
 PyPI publishing is not configured. Use the repository's project-local environment;
 on macOS configure [external SSD storage](MACOS.md) before installing or building.
 
@@ -49,11 +51,13 @@ git tag -a v0.4.0 -m "v0.4.0"
 git push origin v0.4.0
 ```
 
-The release workflow verifies the tag/version and ancestry in `master`, runs
+The release workflow verifies the tag/version and the exact successful
+`master` CI and security runs, runs
 core tests and a headless demo, builds distributions, verifies the installed
 wheel in a clean environment, and generates SHA-256 checksums. Only then does
 a separate job with `contents: write` check the downloaded checksums and create
-the release with its attachments.
+the draft with its attachments. It verifies provenance and downloaded assets
+before publishing. Manual workflow dispatch creates a signed candidate only.
 
 Confirm the workflow conclusion, published tag target, wheel/source names,
 checksums attachment, and download links. The optional CI smoke uses fake
