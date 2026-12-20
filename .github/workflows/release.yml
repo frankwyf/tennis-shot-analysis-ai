@@ -14,13 +14,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate-release:
-    name: Validate and build release
-    permissions:
-      contents: read
-      actions: read # Read CI and security run evidence.
+  release:
+    name: Build, attest and verify release
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    # A single job keeps the exact built bytes on the runner and avoids
+    # Actions artifact storage. Publishing is conditional on a version tag.
+    permissions:
+      contents: write # Create and publish the verified release draft.
+      actions: read # Check the exact master commit's CI evidence.
+      id-token: write # Request the signing identity.
+      attestations: write # Persist and verify provenance.
+      artifact-metadata: write # Create GitHub artifact storage records if needed.
     env:
       MPLBACKEND: Agg
     steps:
@@ -36,35 +41,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            echo "Candidate build only; no release will be published."
+            echo "Candidate only; no release will be published."
             exit 0
           fi
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
           PROJECT_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          if [[ "$GITHUB_REF_NAME" != v* || "$TAG_VERSION" != "$PROJECT_VERSION" ]]; then
-            echo "Tag $GITHUB_REF_NAME must match pyproject.toml version $PROJECT_VERSION (prefixed with v)." >&2
-            exit 1
-          fi
+          [[ "$GITHUB_REF_NAME" == "v$PROJECT_VERSION" ]]
           [[ "$GITHUB_SHA" == "$(git rev-parse origin/master)" ]]
           python scripts/check_ci_evidence.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA"
-      - name: Install package and release tooling
+      - name: Install and test
         run: |
           python -m pip install -e ".[dev,release]"
           python -m pip check
-      - name: Run test suite and headless synthetic demo
-        run: |
           python -m pytest
-          python -m tennis_shot_analysis --no-plot --save-summary artifacts/summary.json
-      - name: Build source and wheel distributions
-        run: python -m build --outdir dist
-      - name: Verify installed wheel
+          python -m tennis_shot_analysis --no-plot --save-summary "$RUNNER_TEMP/summary.json"
+      - name: Build and verify installed wheel
         run: |
+          python -m build --outdir dist
           python -m venv "$RUNNER_TEMP/wheel-verify"
           "$RUNNER_TEMP/wheel-verify/bin/python" -m pip install dist/*.whl
           "$RUNNER_TEMP/wheel-verify/bin/python" -m pip check
-          "$RUNNER_TEMP/wheel-verify/bin/python" scripts/check_distribution.py --expected-version "$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" --work-dir "$RUNNER_TEMP/wheel-smoke"
-      - name: Generate scoped core reference SBOM
-        shell: bash
+          VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          "$RUNNER_TEMP/wheel-verify/bin/python" scripts/check_distribution.py --expected-version "$VERSION" --work-dir "$RUNNER_TEMP/wheel-smoke"
+      - name: Generate scoped core reference SBOM and checksums
         run: |
           VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
           python -m venv "$RUNNER_TEMP/core-reference"
@@ -73,93 +71,37 @@ jobs:
             --output "dist/tennis_shot_analysis_ai-${VERSION}-core-linux-py312.cdx.json"
           python scripts/make_release_checksums.py --directory dist
           python scripts/check_release_assets.py --directory dist --version "$VERSION"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-distributions
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 14
-
-  attest:
-    name: Attest validated release candidates
-    needs: validate-release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write # Request the signing identity.
-      attestations: write # Persist provenance for the candidate assets.
-      artifact-metadata: write # Create GitHub artifact storage records.
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-distributions
-          path: dist
-      - name: Check exact candidate assets
-        run: |
-          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          python3 scripts/check_release_assets.py --directory dist --version "$VERSION"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
+          create-storage-record: false
           subject-path: |
             dist/*.whl
             dist/*.tar.gz
             dist/*.cdx.json
-      - name: Verify candidate attestations
+      - name: Verify provenance and asset inventory
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for asset in dist/*.whl dist/*.tar.gz dist/*.cdx.json; do
-            gh attestation verify "$asset" --repo "$GH_REPO" \
-              --signer-workflow "$GH_REPO/.github/workflows/release.yml" \
-              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
-          done
-
-  github-release:
-    name: Publish GitHub release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: attest
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write # Required only to create the GitHub release.
-      attestations: read # Verify signed provenance before publication.
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-distributions
-          path: dist
-      - name: Verify assets and source attestations before publishing
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          python3 scripts/check_release_assets.py --directory dist --version "$VERSION"
+          VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          python scripts/check_release_assets.py --directory dist --version "$VERSION"
           for asset in dist/*.whl dist/*.tar.gz dist/*.cdx.json; do
             gh attestation verify "$asset" --repo "$GH_REPO" \
               --signer-workflow "$GH_REPO/.github/workflows/release.yml" \
               --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           done
       - name: Create draft, verify uploaded assets, and publish
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          # Refuse to overwrite an existing release, including a draft.
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes dist/*
           mkdir -p "$RUNNER_TEMP/release-download"
           gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/release-download"
-          python3 scripts/check_release_assets.py --directory "$RUNNER_TEMP/release-download" --version "${GITHUB_REF_NAME#v}"
+          python scripts/check_release_assets.py --directory "$RUNNER_TEMP/release-download" --version "${GITHUB_REF_NAME#v}"
           for asset in dist/*; do
             cmp "$asset" "$RUNNER_TEMP/release-download/$(basename "$asset")"
           done

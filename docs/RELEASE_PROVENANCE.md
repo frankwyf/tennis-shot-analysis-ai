@@ -5,7 +5,9 @@
 The release workflow supports manual dispatch for a candidate build. It builds
 and tests the selected ref, generates a Python core reference inventory, signs
 the wheel, source archive and SBOM, and verifies their attestations. Manual
-runs never create a GitHub Release. GitHub signing and verification require
+runs never create a GitHub Release. The build and publication run in one job to avoid Actions artifact storage
+and preserve the exact built bytes. This grants the job release write access;
+review workflow changes carefully. GitHub signing and verification require
 hosted Actions, OIDC and attestation permissions and remain unverified until a
 candidate run succeeds.
 

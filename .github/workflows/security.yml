@@ -80,10 +80,13 @@ jobs:
             --requirements "$RUNNER_TEMP/requirements.txt" \
             --output artifacts/security/report.json \
             --tool "$RUNNER_TEMP/auditor/bin/pip-audit" --baseline
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Print sanitized audit report
         if: always()
-        with:
-          name: security-${{ matrix.scope }}
-          path: artifacts/security/report.json
-          retention-days: 7
-          if-no-files-found: warn
+        env:
+          AUDIT_SCOPE: ${{ matrix.scope }}
+        run: |
+          if [[ -f artifacts/security/report.json ]]; then
+            cat artifacts/security/report.json
+          else
+            echo "No audit report was produced for $AUDIT_SCOPE"
+          fi
