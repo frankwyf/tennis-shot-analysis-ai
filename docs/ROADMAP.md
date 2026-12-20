@@ -5,6 +5,8 @@ For the December 2026 audit and staged implementation handoff, see the
 [upgrade plan](UPGRADE_PLAN.zh-CN.md), and
 [Luna task prompts](LUNA_IMPLEMENTATION_PROMPTS.zh-CN.md). The upgrade plan
 adds dependency and release verification gates to the milestones below.
+See [release provenance](RELEASE_PROVENANCE.md) for candidate validation and
+maintainer settings.
 
 The goal is a maintainable open-source analysis tool with inspectable evidence.
 A version number or more algorithms alone does not establish maturity. Each

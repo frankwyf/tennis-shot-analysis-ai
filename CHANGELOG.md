@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.1] - 2026-12-20
+
+### Added
+
+- Add scoped Python reference SBOMs, signed build provenance, exact asset
+  validation and draft-to-publish verification for GitHub Releases.
+- Require successful CI and security checks for the exact master release commit.
+
+### Changed
+
+- Keep CI results and sanitized security reports in workflow logs to avoid
+  Actions artifact storage usage. Release candidates can be validated by
+  manual dispatch without publishing.
+- Retain the existing 2D metric definitions, CLI and schema compatibility.
+
 ## [0.4.0] - 2026-10-22
 
 ### Added
