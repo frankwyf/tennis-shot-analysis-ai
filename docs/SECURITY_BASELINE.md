@@ -25,12 +25,12 @@ workflows remain independent.
   exit 2 in either mode. Setup, installation and workflow failures also fail
   their jobs. A green baseline job alone does not mean there were no findings.
 - Reports contain package names, versions, advisory IDs, fix versions, platform
-  and tool metadata. Only the report is uploaded, for seven days. The source
-  environment, raw tool diagnostics and input files are not uploaded.
+  and tool metadata. The sanitized report is printed in the workflow log.
+  The source environment, raw diagnostics and input files are not uploaded.
 
 ## Triage and rollout
 
-Review both reports after the first hosted run. The maintainer owns triage.
+Review both reports in the workflow logs after the first hosted run. The maintainer owns triage.
 For each finding record the affected scope, advisory ID, installed and fixed
 versions, applicability, remediation owner and an explicit review date in a
 private tracker when details are sensitive. Verify a proposed dependency change
